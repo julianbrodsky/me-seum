@@ -1,45 +1,20 @@
-# Me-seum
+# me-seum
 
-A zero-backend web app: visitors pick **exactly 10 photos** (the count is
-enforced — no more, no fewer) and walk through a first-person 3-D gallery with
-their photos hung in gold frames. No login, no upload — photos never leave the
-browser.
+Your photos deserve better than a camera roll.
 
-Live at: https://julianbrodsky.github.io/me-seum/
+Pick ten. Exactly ten — curation is the point. Then step inside: white walls,
+red carpet, gold frames, a chandelier throwing warm light over all of it. Walk
+the room. Stand close. Back up. Jump, if you feel like it.
 
-To run locally, serve this folder over HTTP (any static server) and open it in
-a browser.
+The part that matters: your photos never leave your device. No upload, no
+account, no server on the other end. The museum is built in your browser, for
+an audience of one, and it's gone when you close the tab.
 
-## Architecture
+**[Step inside →](https://julianbrodsky.github.io/me-seum/)**
 
-| File | Responsibility |
-| --- | --- |
-| `index.html` | Static shell: upload screen, pause overlay, crosshair |
-| `css/style.css` | All styling (CSP forbids inline styles) |
-| `js/config.js` | Single source of truth: slot layout, upload rules, player physics. `requiredCount` is derived from the slot list |
-| `js/photos.js` | Validation (count, MIME, size) and decode pipeline |
-| `js/ui.js` | Upload screen wiring: picker, drag-and-drop, thumbnails, errors |
-| `js/museum.js` | Scene construction: room, lights, chandelier, framed photos |
-| `js/controls.js` | First-person controls: mouse look, WASD, spacebar jump |
-| `js/main.js` | Orchestration: upload → museum handoff, pause state, render loop |
+`W A S D` walk · `mouse` look · `space` jump · `esc` pause
 
-The flow is single-shot by design: validate → decode → build scene. No photo
-data is persisted anywhere (no storage, no cookies, no requests).
+---
 
-## Security model
-
-- **No network I/O with user data.** Files are read via object URLs and
-  rasterized locally; the only remote resource is the three.js library, loaded
-  with an SRI integrity hash.
-- **Strict CSP** (`default-src 'none'`) — scripts only from self + cdnjs,
-  images only from self + `blob:`, no inline styles or scripts.
-- **Defense-in-depth on files:** MIME whitelist and size cap first, then
-  `img.decode()` as proof the bytes are a real image, then re-drawing onto a
-  canvas capped at 2048 px — which bounds GPU memory, bakes in EXIF
-  orientation, and strips everything but pixels.
-- **No injection surface:** user-derived strings (filenames, counts) only ever
-  reach the DOM through `textContent`.
-- **Exact-count gate** runs before any file is opened.
-
-Changing the required photo count = adding/removing slots in
-`js/config.js` — validation and UI copy follow automatically.
+Static files, no backend. Host it anywhere, or point any local web server at
+this folder.
