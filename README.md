@@ -1,20 +1,22 @@
 # me-seum
 
-Your photos deserve better than a camera roll.
+Pick ten photos and walk through them in a little museum of your own. White
+walls, a red carpet, gold frames, and a chandelier in the middle of the room.
+You move around like you would in a video game, so you can get up close to one
+photo or stand back and take in a whole wall.
 
-Pick ten. Exactly ten — curation is the point. Then step inside: white walls,
-red carpet, gold frames, a chandelier throwing warm light over all of it. Walk
-the room. Stand close. Back up. Jump, if you feel like it.
+Why exactly ten? Because choosing is half the fun. Anyone can dump a camera
+roll somewhere. Picking the ten that matter is what makes it feel like a
+gallery.
 
-The part that matters: your photos never leave your device. No upload, no
-account, no server on the other end. The museum is built in your browser, for
-an audience of one, and it's gone when you close the tab.
+Everything happens on your own computer, right in the browser. Your photos are
+never uploaded anywhere, there's no account to make, and nothing is saved once
+you close the tab.
 
-**[Step inside →](https://julianbrodsky.github.io/me-seum/)**
+**[Try it here](https://julianbrodsky.github.io/me-seum/)**
 
-`W A S D` walk · `mouse` look · `space` jump · `esc` pause
+Walk with WASD, look around with the mouse, jump with the spacebar, and hit
+escape to pause.
 
----
-
-Static files, no backend. Host it anywhere, or point any local web server at
-this folder.
+If you'd rather run it yourself, it's just a folder of static files. Any web
+server can host it.
