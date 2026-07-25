@@ -49,7 +49,8 @@ export function initUploadUI({ onEnter }) {
     busy = true;
     setStatus(['Reading photos…']);
     try {
-      photos = await decodePhotos(files);
+      photos = await decodePhotos(files, (done, total) =>
+        setStatus([`Reading photo ${done} of ${total}…`]));
       grid.replaceChildren(...photos.map(photo => {
         const li = document.createElement('li');
         li.append(photo.canvas);
