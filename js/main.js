@@ -28,6 +28,19 @@ if (window.THREE) {
   fatal('The 3-D engine failed to load. Check your connection and reload the page.');
 }
 
+// Two short blinks, so it registers as something that just happened to you
+// rather than a label that sits there. Timers are cleared first in case you
+// fall again before the previous notice has finished.
+const RESPAWN_BLINKS = [[0, true], [280, false], [470, true], [750, false]];
+let respawnTimers = [];
+
+function flashRespawnNotice() {
+  const notice = document.getElementById('respawn-notice');
+  respawnTimers.forEach(clearTimeout);
+  respawnTimers = RESPAWN_BLINKS.map(([delay, visible]) =>
+    setTimeout(() => { notice.hidden = !visible; }, delay));
+}
+
 function startMuseum(photos) {
   const course = buildCourse(photos);
   let museum;
@@ -44,7 +57,7 @@ function startMuseum(photos) {
     joystick: document.getElementById('joystick'),
     knob: document.getElementById('joystick-knob'),
     jumpButton: document.getElementById('jump-btn'),
-  } : null);
+  } : null, flashRespawnNotice);
   document.body.appendChild(museum.renderer.domElement);
 
   const pauseOverlay = document.getElementById('pause-overlay');

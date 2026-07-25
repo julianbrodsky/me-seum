@@ -6,7 +6,7 @@ import { PLAYER } from './config.js';
 
 const THREE = window.THREE;
 
-export function createControls(camera, terrain, touchUI = null) {
+export function createControls(camera, terrain, touchUI = null, onRespawn = null) {
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -191,6 +191,7 @@ export function createControls(camera, terrain, touchUI = null) {
   function respawn() {
     camera.position.set(0, PLAYER.eyeHeight, 0);
     verticalVelocity = 0;
+    onRespawn?.();
   }
 
   return { setActive, update, respawn };

@@ -178,6 +178,27 @@ button:hover { filter: brightness(1.1); }
   text-transform: uppercase;
 }
 
+/* ── Respawn notice ──────────────────────────────────────────────────────── */
+
+#respawn-notice {
+  position: fixed;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  pointer-events: none;
+  font-size: 1.4rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  white-space: nowrap;
+  /* You always land back in the bright gallery, where bare gold text washes
+     out; the plate keeps it legible there and against open space alike. */
+  padding: 0.7rem 1.6rem 0.7rem 1.82rem;   /* extra right pad offsets the tracking */
+  background: rgba(10, 8, 6, 0.72);
+  border: 1px solid rgba(200, 168, 90, 0.4);
+}
+
 /* ── Crosshair ───────────────────────────────────────────────────────────── */
 
 #crosshair {
