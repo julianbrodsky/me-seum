@@ -27,7 +27,7 @@ export const GALLERY = {
 export const UPLOAD = {
   requiredCount: SLOTS.length,
   maxFileBytes: 20 * 1024 * 1024,
-  acceptedTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  acceptedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
 };
 
 export const PLAYER = {

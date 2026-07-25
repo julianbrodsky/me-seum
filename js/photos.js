@@ -15,7 +15,7 @@ export function validateSelection(files) {
   const maxMB = Math.round(UPLOAD.maxFileBytes / 1024 / 1024);
   for (const file of files) {
     if (!UPLOAD.acceptedTypes.includes(file.type)) {
-      errors.push(`“${file.name}” is not a supported type (JPEG, PNG or WebP).`);
+      errors.push(`“${file.name}” is not a supported type (JPEG, PNG, WebP or HEIC).`);
     } else if (file.size === 0) {
       errors.push(`“${file.name}” is empty.`);
     } else if (file.size > UPLOAD.maxFileBytes) {

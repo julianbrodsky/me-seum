@@ -1,11 +1,12 @@
-// First-person controls: mouse look, WASD/arrow movement, spacebar jump.
-// Plain mousemove deltas (no pointer lock) so Safari behaves. Movement is
-// delta-time based, normalized to the 60 Hz feel the constants were tuned at.
+// First-person controls: mouse look + WASD/arrows + spacebar on desktop,
+// virtual joystick + drag-to-look + jump button on touch devices. No pointer
+// lock (Safari-friendly). Movement is delta-time based, normalized to the
+// 60 Hz feel the constants were tuned at.
 import { GALLERY, PLAYER } from './config.js';
 
 const THREE = window.THREE;
 
-export function createControls(camera) {
+export function createControls(camera, touchUI = null) {
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -15,13 +16,13 @@ export function createControls(camera) {
   let active = false;
   let verticalVelocity = 0;
 
+  // Touch state, fed by the handlers in bindTouch.
+  const stick = { x: 0, y: 0 };   // joystick vector, each axis in [-1, 1]
+  let jumpHeld = false;
+
   window.addEventListener('mousemove', e => {
     if (!active) return;
-    euler.setFromQuaternion(camera.quaternion);
-    euler.y -= e.movementX * PLAYER.lookSensitivity;
-    euler.x -= e.movementY * PLAYER.lookSensitivity;
-    euler.x = Math.max(-maxPitch, Math.min(maxPitch, euler.x));
-    camera.quaternion.setFromEuler(euler);
+    applyLook(e.movementX, e.movementY, PLAYER.lookSensitivity);
   });
 
   window.addEventListener('keydown', e => {
@@ -32,9 +33,105 @@ export function createControls(camera) {
   window.addEventListener('keyup', e => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
 
+  if (touchUI) bindTouch(touchUI);
+
+  function applyLook(dx, dy, sensitivity) {
+    euler.setFromQuaternion(camera.quaternion);
+    euler.y -= dx * sensitivity;
+    euler.x -= dy * sensitivity;
+    euler.x = Math.max(-maxPitch, Math.min(maxPitch, euler.x));
+    camera.quaternion.setFromEuler(euler);
+  }
+
+  function bindTouch({ joystick, knob, jumpButton }) {
+    const lookSensitivity = PLAYER.lookSensitivity * 2.2;
+    let joyTouchId = null;
+    let joyCenter = { x: 0, y: 0 };
+    let joyRadius = 44;
+    let lookTouchId = null;
+    let lastX = 0;
+    let lastY = 0;
+
+    joystick.addEventListener('touchstart', e => {
+      e.preventDefault();
+      if (joyTouchId !== null) return;
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      const rect = joystick.getBoundingClientRect();
+      joyCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      joyRadius = rect.width * 0.35;
+      moveKnob(t);
+    }, { passive: false });
+
+    joystick.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const t = [...e.changedTouches].find(t => t.identifier === joyTouchId);
+      if (t) moveKnob(t);
+    }, { passive: false });
+
+    const endJoy = e => {
+      if (![...e.changedTouches].some(t => t.identifier === joyTouchId)) return;
+      joyTouchId = null;
+      stick.x = stick.y = 0;
+      knob.style.transform = 'translate(0px, 0px)';
+    };
+    joystick.addEventListener('touchend', endJoy);
+    joystick.addEventListener('touchcancel', endJoy);
+
+    function moveKnob(t) {
+      let dx = t.clientX - joyCenter.x;
+      let dy = t.clientY - joyCenter.y;
+      const len = Math.hypot(dx, dy);
+      if (len > joyRadius) {
+        dx *= joyRadius / len;
+        dy *= joyRadius / len;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      stick.x = dx / joyRadius;
+      stick.y = -dy / joyRadius;   // screen-up means forward
+    }
+
+    jumpButton.addEventListener('touchstart', e => {
+      e.preventDefault();
+      jumpHeld = true;
+    }, { passive: false });
+    jumpButton.addEventListener('touchend', () => { jumpHeld = false; });
+    jumpButton.addEventListener('touchcancel', () => { jumpHeld = false; });
+
+    // A touch anywhere on the scene itself (not on the UI) drags the view.
+    window.addEventListener('touchstart', e => {
+      if (!active || lookTouchId !== null) return;
+      if (!e.target.classList || !e.target.classList.contains('scene')) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      lastX = t.clientX;
+      lastY = t.clientY;
+    }, { passive: false });
+
+    window.addEventListener('touchmove', e => {
+      if (!active || lookTouchId === null) return;
+      const t = [...e.changedTouches].find(t => t.identifier === lookTouchId);
+      if (!t) return;
+      e.preventDefault();
+      applyLook(t.clientX - lastX, t.clientY - lastY, lookSensitivity);
+      lastX = t.clientX;
+      lastY = t.clientY;
+    }, { passive: false });
+
+    const endLook = e => {
+      if ([...e.changedTouches].some(t => t.identifier === lookTouchId)) lookTouchId = null;
+    };
+    window.addEventListener('touchend', endLook);
+    window.addEventListener('touchcancel', endLook);
+  }
+
   function setActive(value) {
     active = value;
-    if (!value) keys.clear();
+    if (!value) {
+      keys.clear();
+      jumpHeld = false;
+      stick.x = stick.y = 0;
+    }
   }
 
   function update(dtFrames) {
@@ -49,9 +146,13 @@ export function createControls(camera) {
     if (keys.has('KeyS') || keys.has('ArrowDown'))  camera.position.addScaledVector(forward, -step);
     if (keys.has('KeyA') || keys.has('ArrowLeft'))  camera.position.addScaledVector(right,  -step);
     if (keys.has('KeyD') || keys.has('ArrowRight')) camera.position.addScaledVector(right,   step);
+    if (stick.x || stick.y) {
+      camera.position.addScaledVector(forward, stick.y * step);
+      camera.position.addScaledVector(right, stick.x * step);
+    }
 
     const grounded = camera.position.y <= PLAYER.eyeHeight + 1e-4;
-    if (keys.has('Space') && grounded) verticalVelocity = PLAYER.jumpVelocity;
+    if ((keys.has('Space') || jumpHeld) && grounded) verticalVelocity = PLAYER.jumpVelocity;
     verticalVelocity -= PLAYER.gravity * dtFrames;
     camera.position.y += verticalVelocity * dtFrames;
     if (camera.position.y <= PLAYER.eyeHeight) {

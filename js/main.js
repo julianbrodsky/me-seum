@@ -3,6 +3,17 @@ import { initUploadUI } from './ui.js';
 import { createMuseum } from './museum.js';
 import { createControls } from './controls.js';
 
+// Touch-capable devices get the on-screen controls. maxTouchPoints catches
+// tablets with a keyboard attached, which report a fine pointer but have no
+// other way to move; keyboard and mouse stay bound regardless, so a touchscreen
+// laptop simply gets both schemes.
+const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+if (isTouch) {
+  document.body.classList.add('touch');
+  document.querySelector('.controls-hint').textContent =
+    'Stick to walk · drag to look · button to jump';
+}
+
 function fatal(message) {
   const li = document.createElement('li');
   li.textContent = message;
@@ -24,16 +35,28 @@ function startMuseum(photos) {
     fatal('Could not start the 3-D renderer on this device.');
     return;
   }
-  const controls = createControls(museum.camera);
+
+  const touchControls = document.getElementById('touch-controls');
+  const controls = createControls(museum.camera, isTouch ? {
+    joystick: document.getElementById('joystick'),
+    knob: document.getElementById('joystick-knob'),
+    jumpButton: document.getElementById('jump-btn'),
+  } : null);
   document.body.appendChild(museum.renderer.domElement);
 
   const pauseOverlay = document.getElementById('pause-overlay');
   const crosshair = document.getElementById('crosshair');
+  if (isTouch) {
+    pauseOverlay.querySelector('p').textContent =
+      'Stick to walk · drag to look · button to jump';
+    pauseOverlay.querySelector('.resume').textContent = 'Tap to resume';
+  }
 
   function setPaused(paused) {
     controls.setActive(!paused);
     pauseOverlay.hidden = !paused;
-    crosshair.hidden = paused;
+    crosshair.hidden = paused || isTouch;
+    if (isTouch) touchControls.hidden = paused;
     document.body.classList.toggle('playing', !paused);
   }
 
@@ -41,6 +64,7 @@ function startMuseum(photos) {
     if (e.code === 'Escape') setPaused(true);
   });
   pauseOverlay.addEventListener('click', () => setPaused(false));
+  document.getElementById('pause-btn').addEventListener('click', () => setPaused(true));
   window.addEventListener('resize', museum.resize);
 
   setPaused(false);

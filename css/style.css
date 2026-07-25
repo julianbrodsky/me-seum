@@ -200,3 +200,82 @@ button:hover { filter: brightness(1.1); }
 
 #crosshair::before { width: 1px; height: 16px; left: 50%; top: 0; transform: translateX(-50%); }
 #crosshair::after  { height: 1px; width: 16px; top: 50%; left: 0; transform: translateY(-50%); }
+
+/* ── Touch controls ──────────────────────────────────────────────────────── */
+
+canvas.scene { touch-action: none; }
+
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+#touch-controls button { padding: 0; letter-spacing: 0.04em; }
+
+#joystick {
+  position: absolute;
+  left: 22px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 26px);
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  border: 1px solid rgba(240, 224, 184, 0.35);
+  background: rgba(20, 18, 16, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: rgba(200, 168, 90, 0.75);
+}
+
+#jump-btn {
+  position: absolute;
+  right: 22px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 46px);
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 1px solid rgba(240, 224, 184, 0.35);
+  background: rgba(200, 168, 90, 0.7);
+  color: #1a1408;
+  font-size: 0.8rem;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+#pause-btn {
+  position: absolute;
+  right: 16px;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(240, 224, 184, 0.3);
+  background: rgba(20, 18, 16, 0.5);
+  color: var(--ink);
+  font-size: 0.7rem;
+  pointer-events: auto;
+}
+
+body.touch.playing { cursor: default; }
+
+/* ── Small screens ───────────────────────────────────────────────────────── */
+
+@media (max-width: 640px) {
+  #upload-screen { padding: 4vh 1rem 2.5rem; gap: 1.2rem; }
+  h1 { font-size: 1.9rem; }
+  #dropzone { padding: 1.8rem 1.2rem; }
+  #thumb-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .actions { flex-direction: column; width: 100%; max-width: 340px; }
+  .actions button { width: 100%; }
+}
