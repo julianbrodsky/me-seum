@@ -1,11 +1,33 @@
 // 3-D museum scene: room, lighting, chandelier, and the visitor's photos
 // hung in gold frames. Pure scene construction — no input handling here.
-import { GALLERY, PLAYER } from './config.js';
+import { GALLERY, LOWER, PLAYER, STAIRWELL } from './config.js';
+import { STEP_RISE, STEP_RUN, stepSurfaceAt } from './terrain.js';
 
 const THREE = window.THREE;
 
 const FRAME_THICKNESS = 0.07;
 const FRAME_DEPTH = 0.05;
+
+// Shapes are authored in XY and laid flat with a -90° turn about X, which maps
+// shape y onto world -z. rectPath does the flip so callers think in world
+// coordinates throughout.
+function rectPath(minX, maxX, minZ, maxZ, Ctor = THREE.Path) {
+  const path = new Ctor();
+  path.moveTo(minX, -minZ);
+  path.lineTo(maxX, -minZ);
+  path.lineTo(maxX, -maxZ);
+  path.lineTo(minX, -maxZ);
+  path.closePath();
+  return path;
+}
+
+function flatShape(outline, holes = []) {
+  const shape = new THREE.Shape(outline.getPoints());
+  shape.holes = holes;
+  const geometry = new THREE.ShapeGeometry(shape);
+  geometry.rotateX(-Math.PI / 2);
+  return geometry;
+}
 
 export function createMuseum(photos) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -24,6 +46,8 @@ export function createMuseum(photos) {
   buildRoom(scene);
   buildLights(scene);
   buildChandelier(scene);
+  buildStaircase(scene);
+  const donutRoom = buildDonutRoom(scene);
 
   const frameMaterial = new THREE.MeshStandardMaterial({
     color: 0xaa7c10, metalness: 0.45, roughness: 0.55,
@@ -36,7 +60,7 @@ export function createMuseum(photos) {
     renderer.setSize(innerWidth, innerHeight);
   }
 
-  return { renderer, scene, camera, resize };
+  return { renderer, scene, camera, resize, update: donutRoom.update };
 }
 
 function buildRoom(scene) {
@@ -44,12 +68,14 @@ function buildRoom(scene) {
   const ceil = GALLERY.ceilingHeight;
   const half = size / 2;
 
-  // Flat deep-red carpet — MeshBasic so lighting can't muddy it.
+  // Flat deep-red carpet — MeshBasic so lighting can't muddy it — with the
+  // stairwell cut out of it.
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(size, size),
-    new THREE.MeshBasicMaterial({ color: 0x7a0000 })
+    flatShape(rectPath(-half, half, -half, half), [
+      rectPath(STAIRWELL.minX, STAIRWELL.maxX, STAIRWELL.minZ, STAIRWELL.maxZ),
+    ]),
+    new THREE.MeshBasicMaterial({ color: 0x7a0000, side: THREE.DoubleSide })
   );
-  floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
 
   const ceiling = new THREE.Mesh(
@@ -234,4 +260,272 @@ function slotTransform(slot, half) {
     case 'west':  return { x: -half + off, y, z: slot.offset, rotY:  Math.PI / 2 };
     default: throw new Error(`Unknown wall: ${slot.wall}`);
   }
+}
+
+// ─── Staircase ───────────────────────────────────────────────────────────────
+
+function buildStaircase(scene) {
+  // Light spilling down the stairwell from the chandelier washes lit treads out
+  // into a smooth pink ramp, so the steps are unlit like the gallery carpet and
+  // read instead by colouring the faces differently: carpet red on top, brass
+  // on the riser you face while climbing. Raised nosings were the obvious
+  // alternative, but anything proud of the tread hides the tread behind it once
+  // you look down the flight at a grazing angle.
+  //
+  // The riser you face while descending is the *previous* step's +x face, and
+  // it points away from you, so it is drawn double-sided — without that it is
+  // culled and the flight renders as one unbroken run of tread tops. The
+  // coplanar faces this exposes are buried inside the solid mass, so nothing
+  // z-fights. BoxGeometry groups run +x, -x, +y, -y, +z, -z.
+  const side = THREE.DoubleSide;
+  const red = new THREE.MeshBasicMaterial({ color: 0x6e0303, side });
+  const brass = new THREE.MeshBasicMaterial({ color: 0xa8791f, side });
+  const flank = new THREE.MeshBasicMaterial({ color: 0x4a0202, side });
+  const stepMaterials = [brass, red, red, flank, flank, flank];
+  const railMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd4af37, metalness: 0.8, roughness: 0.3,
+  });
+  const width = STAIRWELL.maxZ - STAIRWELL.minZ;
+  const centerZ = (STAIRWELL.minZ + STAIRWELL.maxZ) / 2;
+
+  // Each step runs all the way down to the donut room floor, so the staircase
+  // reads as one solid mass from below rather than a flight of floating slabs.
+  for (let i = 0; i < STAIRWELL.steps; i++) {
+    const top = stepSurfaceAt(STAIRWELL.minX + (i + 0.5) * STEP_RUN);
+    const height = top - LOWER.floorY;
+    // The bottom tread sits flush with the donut room floor, so there is no
+    // box to draw for it.
+    if (height <= 1e-6) continue;
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(STEP_RUN, height, width), stepMaterials
+    );
+    step.position.set(
+      STAIRWELL.minX + (i + 0.5) * STEP_RUN,
+      top - height / 2,
+      centerZ
+    );
+    scene.add(step);
+
+    // Look down the flight from above and the risers vanish edge-on, leaving a
+    // uniform run of tread tops. This brass strip along each tread's leading
+    // edge is what separates them from that angle. It stands 6 mm proud —
+    // enough to see, too little to hide the tread behind it.
+    const inlay = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.006, width), brass
+    );
+    inlay.position.set(
+      STAIRWELL.minX + (i + 1) * STEP_RUN - 0.04, top + 0.003, centerZ
+    );
+    scene.add(inlay);
+  }
+
+  // Handrails, sloping with the flight.
+  const topY = -STEP_RISE + 0.95;
+  const bottomY = LOWER.floorY + 0.95;
+  const runX = STAIRWELL.maxX - STAIRWELL.minX;
+  const length = Math.hypot(runX, topY - bottomY);
+  for (const z of [STAIRWELL.minZ + 0.08, STAIRWELL.maxZ - 0.08]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(length, 0.07, 0.07), railMaterial);
+    rail.position.set((STAIRWELL.minX + STAIRWELL.maxX) / 2, (topY + bottomY) / 2, z);
+    rail.rotation.z = Math.atan2(bottomY - topY, runX);
+    scene.add(rail);
+  }
+}
+
+// ─── Donut room ──────────────────────────────────────────────────────────────
+
+// Concentric wobbling rings in saturated hues, drawn once and reused.
+function ringTexture(size = 512, rings = 15) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#180033';
+  ctx.fillRect(0, 0, size, size);
+  const mid = size / 2;
+  for (let i = rings; i > 0; i--) {
+    const radius = (i / rings) * size * 0.75;
+    ctx.beginPath();
+    for (let a = 0; a <= Math.PI * 2 + 0.01; a += Math.PI / 60) {
+      const wobble = 1 + 0.09 * Math.sin(a * 6 + i * 0.9);
+      const px = mid + Math.cos(a) * radius * wobble;
+      const py = mid + Math.sin(a) * radius * wobble;
+      if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = `hsl(${(i * 33) % 360}, 96%, ${i % 2 ? 60 : 45}%)`;
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.encoding = THREE.sRGBEncoding;
+  return texture;
+}
+
+// Wavy vertical bands for the walls.
+function bandTexture(size = 512, bands = 16) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const bandWidth = size / bands;
+
+  // Every edge is displaced by the same function of y, so neighbouring bands
+  // stay flush no matter how far the wave pushes them sideways. Drawing one
+  // extra band at each end covers the strip the displacement leaves bare.
+  const waveAt = y => Math.sin(y / 42) * bandWidth * 0.5
+                    + Math.sin(y / 15) * bandWidth * 0.18;
+
+  for (let i = -1; i <= bands; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * bandWidth + waveAt(0), 0);
+    for (let y = 0; y <= size; y += 6) ctx.lineTo(i * bandWidth + waveAt(y), y);
+    for (let y = size; y >= 0; y -= 6) ctx.lineTo((i + 1) * bandWidth + waveAt(y), y);
+    ctx.closePath();
+    // Wrapping the hue by band count keeps the seam invisible when tiled.
+    ctx.fillStyle = `hsl(${(((i % bands) + bands) % bands) * 360 / bands}, 95%, ${
+      Math.abs(i % 2) ? 57 : 42}%)`;
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.encoding = THREE.sRGBEncoding;
+  return texture;
+}
+
+function makeDonut(radius, tube, hue, sprinkleCount = 0) {
+  const group = new THREE.Group();
+  // Pitched darker than it looks like it should be: the gallery's warm ambient
+  // light reaches down here too and washes anything lighter out to pastel.
+  const color = new THREE.Color().setHSL(hue, 1, 0.45);
+  const donut = new THREE.Mesh(
+    new THREE.TorusGeometry(radius, tube, 14, 30),
+    new THREE.MeshStandardMaterial({
+      color, emissive: color, emissiveIntensity: 0.3, roughness: 0.45,
+    })
+  );
+  // A torus is born standing on its edge; lay it flat like a real donut.
+  donut.rotation.x = -Math.PI / 2;
+  group.add(donut);
+
+  for (let i = 0; i < sprinkleCount; i++) {
+    const around = Math.random() * Math.PI * 2;
+    const overTube = Math.PI / 2 + (Math.random() - 0.5) * 1.1;
+    const ringRadius = radius + tube * Math.cos(overTube);
+    const sprinkleColor = new THREE.Color().setHSL(Math.random(), 1, 0.6);
+    const sprinkle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.03, 0.13),
+      new THREE.MeshStandardMaterial({
+        color: sprinkleColor, emissive: sprinkleColor, emissiveIntensity: 0.7,
+      })
+    );
+    sprinkle.position.set(
+      Math.cos(around) * ringRadius,
+      tube * Math.sin(overTube),
+      Math.sin(around) * ringRadius
+    );
+    sprinkle.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    group.add(sprinkle);
+  }
+  return group;
+}
+
+function buildDonutRoom(scene) {
+  const half = LOWER.roomSize / 2;
+  const height = LOWER.ceilingY - LOWER.floorY;
+
+  const floorTexture = ringTexture();
+  floorTexture.repeat.set(2, 2);
+  const floor = new THREE.Mesh(
+    flatShape(rectPath(-half, half, -half, half)),
+    new THREE.MeshBasicMaterial({ map: floorTexture })
+  );
+  floor.position.y = LOWER.floorY;
+  scene.add(floor);
+
+  // Ceiling, with the stairwell cut out to match the gallery floor above.
+  const ceilingTexture = ringTexture(256, 9);
+  ceilingTexture.repeat.set(3, 3);
+  const ceiling = new THREE.Mesh(
+    flatShape(rectPath(-half, half, -half, half), [
+      rectPath(STAIRWELL.minX, STAIRWELL.maxX, STAIRWELL.minZ, STAIRWELL.maxZ),
+    ]),
+    new THREE.MeshBasicMaterial({ map: ceilingTexture, side: THREE.BackSide })
+  );
+  ceiling.position.y = LOWER.ceilingY;
+  scene.add(ceiling);
+
+  const wallTexture = bandTexture();
+  wallTexture.repeat.set(3, 1);
+  const wallMaterial = new THREE.MeshBasicMaterial({ map: wallTexture });
+  for (const { x, z, rotY } of [
+    { x: 0, z: -half, rotY: 0 },
+    { x: 0, z: half, rotY: Math.PI },
+    { x: half, z: 0, rotY: -Math.PI / 2 },
+    { x: -half, z: 0, rotY: Math.PI / 2 },
+  ]) {
+    const wall = new THREE.Mesh(
+      new THREE.PlaneGeometry(LOWER.roomSize, height), wallMaterial
+    );
+    wall.position.set(x, LOWER.floorY + height / 2, z);
+    wall.rotation.y = rotY;
+    scene.add(wall);
+  }
+
+  // Two coloured lamps give the donuts some modelling; the emissive materials
+  // do most of the work, which keeps the light count down for mobile.
+  const lamps = [
+    new THREE.PointLight(0xff2fbf, 1.05, 26),
+    new THREE.PointLight(0x2fe8ff, 1.05, 26),
+  ];
+  lamps[0].position.set(-7, LOWER.floorY + 3.4, -7);
+  lamps[1].position.set(7, LOWER.floorY + 3.4, 7);
+  lamps.forEach(lamp => scene.add(lamp));
+
+  // Centrepiece: a big frosted donut hanging over the middle of the room, high
+  // enough to walk under and tilted so you always see the hole rather than an
+  // edge-on sliver.
+  const centre = makeDonut(2.6, 0.8, 0.92, 34);
+  centre.position.set(0, LOWER.floorY + 3.3, 0);
+  centre.rotation.x = 0.35;
+  scene.add(centre);
+
+  // Smaller donuts drifting around the room.
+  const floaters = [];
+  const COUNT = 11;
+  for (let i = 0; i < COUNT; i++) {
+    const angle = (i / COUNT) * Math.PI * 2;
+    const distance = 7.5 + (i % 3) * 1.8;
+    const donut = makeDonut(0.55 + (i % 4) * 0.14, 0.2 + (i % 3) * 0.05, i / COUNT, 0);
+    const baseY = LOWER.floorY + 1.3 + (i % 5) * 0.6;
+    donut.position.set(Math.cos(angle) * distance, baseY, Math.sin(angle) * distance);
+    scene.add(donut);
+    floaters.push({
+      donut,
+      baseY,
+      bobSpeed: 0.6 + (i % 4) * 0.17,
+      bobPhase: i * 1.3,
+      spin: 0.25 + (i % 5) * 0.12,
+      tilt: (i % 2 ? 1 : -1) * 0.2,
+    });
+  }
+
+  function update(seconds) {
+    centre.rotation.y = seconds * 0.22;
+
+    for (const f of floaters) {
+      f.donut.position.y = f.baseY + Math.sin(seconds * f.bobSpeed + f.bobPhase) * 0.42;
+      f.donut.rotation.y = seconds * f.spin;
+      f.donut.rotation.x = Math.sin(seconds * 0.4 + f.bobPhase) * f.tilt;
+    }
+
+    // Slow drift through the wall bands and a lazy spin on the floor rings.
+    wallTexture.offset.x = (seconds * 0.03) % 1;
+    floorTexture.center.set(0.5, 0.5);
+    floorTexture.rotation = seconds * 0.05;
+
+    const pulse = 0.9 + Math.sin(seconds * 1.6) * 0.35;
+    lamps[0].intensity = pulse;
+    lamps[1].intensity = 1.8 - pulse;
+  }
+
+  return { update };
 }

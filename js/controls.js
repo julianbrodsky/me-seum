@@ -2,7 +2,8 @@
 // virtual joystick + drag-to-look + jump button on touch devices. No pointer
 // lock (Safari-friendly). Movement is delta-time based, normalized to the
 // 60 Hz feel the constants were tuned at.
-import { GALLERY, PLAYER } from './config.js';
+import { PLAYER } from './config.js';
+import { groundHeightAt, horizontalBoundAt } from './terrain.js';
 
 const THREE = window.THREE;
 
@@ -11,7 +12,6 @@ export function createControls(camera, touchUI = null) {
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
   const keys = new Set();
-  const bound = GALLERY.roomSize / 2 - PLAYER.wallMargin;
   const maxPitch = Math.PI * 0.44;
   let active = false;
   let verticalVelocity = 0;
@@ -151,15 +151,24 @@ export function createControls(camera, touchUI = null) {
       camera.position.addScaledVector(right, stick.x * step);
     }
 
-    const grounded = camera.position.y <= PLAYER.eyeHeight + 1e-4;
-    if ((keys.has('Space') || jumpHeld) && grounded) verticalVelocity = PLAYER.jumpVelocity;
+    // Settle onto whatever is underfoot after the horizontal move: walking off
+    // a step drops you, walking into one lifts you, and the stairwell drops you
+    // onto the stairs.
+    let feetY = camera.position.y - PLAYER.eyeHeight;
+    const ground = groundHeightAt(camera.position.x, camera.position.z, feetY);
+
+    if ((keys.has('Space') || jumpHeld) && feetY <= ground + 1e-3) {
+      verticalVelocity = PLAYER.jumpVelocity;
+    }
     verticalVelocity -= PLAYER.gravity * dtFrames;
-    camera.position.y += verticalVelocity * dtFrames;
-    if (camera.position.y <= PLAYER.eyeHeight) {
-      camera.position.y = PLAYER.eyeHeight;
+    feetY += verticalVelocity * dtFrames;
+    if (feetY <= ground) {
+      feetY = ground;
       verticalVelocity = 0;
     }
+    camera.position.y = feetY + PLAYER.eyeHeight;
 
+    const bound = horizontalBoundAt(feetY);
     camera.position.x = Math.max(-bound, Math.min(bound, camera.position.x));
     camera.position.z = Math.max(-bound, Math.min(bound, camera.position.z));
   }

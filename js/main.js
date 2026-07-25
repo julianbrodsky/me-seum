@@ -75,6 +75,7 @@ function startMuseum(photos) {
     const dtFrames = Math.min(now - last, 100) / (1000 / 60);
     last = now;
     controls.update(dtFrames);
+    museum.update(now / 1000);
     museum.renderer.render(museum.scene, museum.camera);
   })();
 }

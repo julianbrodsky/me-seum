@@ -24,6 +24,24 @@ export const GALLERY = {
   maxPaintingWidth: 4.2,    // panoramas are scaled down to fit their slot
 };
 
+// The opening cut in the gallery floor, and the run of steps that fills it.
+// Placed on the east side between two paintings so it blocks nothing on the
+// walls, and clear of the chandelier at the centre of the room.
+export const STAIRWELL = {
+  minX: 3,
+  maxX: 11,
+  minZ: -2,
+  maxZ: 2,
+  steps: 16,
+};
+
+// The donut room, directly beneath the gallery.
+export const LOWER = {
+  roomSize: 26,             // smaller than the gallery, so it reads as hidden
+  floorY: -5,
+  ceilingY: -0.15,          // just under the gallery floor
+};
+
 export const UPLOAD = {
   requiredCount: SLOTS.length,
   maxFileBytes: 20 * 1024 * 1024,
