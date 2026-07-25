@@ -3,11 +3,10 @@
 // lock (Safari-friendly). Movement is delta-time based, normalized to the
 // 60 Hz feel the constants were tuned at.
 import { PLAYER } from './config.js';
-import { groundHeightAt, horizontalBoundAt } from './terrain.js';
 
 const THREE = window.THREE;
 
-export function createControls(camera, touchUI = null) {
+export function createControls(camera, terrain, touchUI = null) {
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -141,6 +140,10 @@ export function createControls(camera, touchUI = null) {
     forward.set(-Math.sin(euler.y), 0, -Math.cos(euler.y));
     right.set(Math.cos(euler.y), 0, -Math.sin(euler.y));
 
+    let feetY = camera.position.y - PLAYER.eyeHeight;
+    const fromX = camera.position.x;
+    const fromZ = camera.position.z;
+
     const step = PLAYER.moveSpeed * dtFrames;
     if (keys.has('KeyW') || keys.has('ArrowUp'))    camera.position.addScaledVector(forward,  step);
     if (keys.has('KeyS') || keys.has('ArrowDown'))  camera.position.addScaledVector(forward, -step);
@@ -151,11 +154,24 @@ export function createControls(camera, touchUI = null) {
       camera.position.addScaledVector(right, stick.x * step);
     }
 
-    // Settle onto whatever is underfoot after the horizontal move: walking off
-    // a step drops you, walking into one lifts you, and the stairwell drops you
-    // onto the stairs.
-    let feetY = camera.position.y - PLAYER.eyeHeight;
-    const ground = groundHeightAt(camera.position.x, camera.position.z, feetY);
+    terrain.confine(camera.position, feetY);
+
+    // Back out of anything solid. Retrying each axis on its own lets the player
+    // slide along a staircase or a donut instead of sticking to it.
+    if (terrain.isBlocked(camera.position.x, camera.position.z, feetY)) {
+      if (!terrain.isBlocked(camera.position.x, fromZ, feetY)) {
+        camera.position.z = fromZ;
+      } else if (!terrain.isBlocked(fromX, camera.position.z, feetY)) {
+        camera.position.x = fromX;
+      } else {
+        camera.position.x = fromX;
+        camera.position.z = fromZ;
+      }
+    }
+
+    // Settle onto whatever is underfoot: walking off a step drops you, walking
+    // into one lifts you, and the stairwell drops you onto the stairs.
+    const ground = terrain.groundHeightAt(camera.position.x, camera.position.z, feetY);
 
     if ((keys.has('Space') || jumpHeld) && feetY <= ground + 1e-3) {
       verticalVelocity = PLAYER.jumpVelocity;
@@ -168,10 +184,14 @@ export function createControls(camera, touchUI = null) {
     }
     camera.position.y = feetY + PLAYER.eyeHeight;
 
-    const bound = horizontalBoundAt(feetY);
-    camera.position.x = Math.max(-bound, Math.min(bound, camera.position.x));
-    camera.position.z = Math.max(-bound, Math.min(bound, camera.position.z));
+    // Missed the jump. Back to the gallery.
+    if (terrain.isOverTheEdge(feetY)) respawn();
   }
 
-  return { setActive, update };
+  function respawn() {
+    camera.position.set(0, PLAYER.eyeHeight, 0);
+    verticalVelocity = 0;
+  }
+
+  return { setActive, update, respawn };
 }

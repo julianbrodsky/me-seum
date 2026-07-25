@@ -1,6 +1,9 @@
 // 3-D museum scene: room, lighting, chandelier, and the visitor's photos
 // hung in gold frames. Pure scene construction — no input handling here.
-import { GALLERY, LOWER, PLAYER, STAIRWELL } from './config.js';
+import {
+  ARCH, CENTREPIECE, COURSE, DONUT_BOB, DONUTS, GALLERY, LOWER, PLAYER, SPACE,
+  STAIRWELL,
+} from './config.js';
 import { STEP_RISE, STEP_RUN, stepSurfaceAt } from './terrain.js';
 
 const THREE = window.THREE;
@@ -29,7 +32,19 @@ function flatShape(outline, holes = []) {
   return geometry;
 }
 
-export function createMuseum(photos) {
+// One texture per photo, shared between the frame on the gallery wall and the
+// platform out on the course. Uploading them twice would double the GPU cost
+// for no visible gain.
+function photoTexture(photo) {
+  const texture = new THREE.Texture(photo.canvas);
+  texture.encoding = THREE.sRGBEncoding;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function createMuseum(photos, course) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
@@ -38,21 +53,28 @@ export function createMuseum(photos) {
   renderer.domElement.className = 'scene';
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x111111);
+  scene.background = new THREE.Color(0x05060f);
 
-  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 100);
+  // Far enough to see the planets; they orbit at well over a hundred units.
+  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 1200);
   camera.position.set(0, PLAYER.eyeHeight, 0);
+
+  const textures = photos.map(photoTexture);
 
   buildRoom(scene);
   buildLights(scene);
   buildChandelier(scene);
   buildStaircase(scene);
   const donutRoom = buildDonutRoom(scene);
+  buildCoursePlatforms(scene, course, textures);
+  buildStarfield(scene);
+  const sky = buildPlanets(scene);
 
   const frameMaterial = new THREE.MeshStandardMaterial({
     color: 0xaa7c10, metalness: 0.45, roughness: 0.55,
   });
-  photos.forEach((photo, i) => hangPhoto(scene, photo, GALLERY.slots[i], frameMaterial));
+  photos.forEach((photo, i) =>
+    hangPhoto(scene, photo, textures[i], GALLERY.slots[i], frameMaterial));
 
   function resize() {
     camera.aspect = innerWidth / innerHeight;
@@ -60,7 +82,12 @@ export function createMuseum(photos) {
     renderer.setSize(innerWidth, innerHeight);
   }
 
-  return { renderer, scene, camera, resize, update: donutRoom.update };
+  function update(seconds) {
+    donutRoom.update(seconds);
+    sky.update(seconds);
+  }
+
+  return { renderer, scene, camera, resize, update };
 }
 
 function buildRoom(scene) {
@@ -78,15 +105,19 @@ function buildRoom(scene) {
   );
   scene.add(floor);
 
+  // Double-sided throughout: from out on the course the museum is an object
+  // hanging in space, and inward-facing walls would let you see right into it.
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(size, size),
-    new THREE.MeshStandardMaterial({ color: 0xf8f6f2 })
+    new THREE.MeshStandardMaterial({ color: 0xf8f6f2, side: THREE.DoubleSide })
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = ceil;
   scene.add(ceiling);
 
-  const wallMaterial = new THREE.MeshStandardMaterial({ color: 0xeae5d9, roughness: 0.9 });
+  const wallMaterial = new THREE.MeshStandardMaterial({
+    color: 0xeae5d9, roughness: 0.9, side: THREE.DoubleSide,
+  });
   const trimMaterial = new THREE.MeshStandardMaterial({ color: 0xd0c4a5 });
   const walls = [
     { x: 0,     z: -half, rotY: 0 },
@@ -206,7 +237,7 @@ function buildChandelier(scene) {
   }
 }
 
-function hangPhoto(scene, photo, slot, frameMaterial) {
+function hangPhoto(scene, photo, texture, slot, frameMaterial) {
   const half = GALLERY.roomSize / 2;
 
   let height = slot.height;
@@ -215,12 +246,6 @@ function hangPhoto(scene, photo, slot, frameMaterial) {
     height *= GALLERY.maxPaintingWidth / width;
     width = GALLERY.maxPaintingWidth;
   }
-
-  const texture = new THREE.Texture(photo.canvas);
-  texture.encoding = THREE.sRGBEncoding;
-  texture.minFilter = THREE.LinearFilter;   // photos are arbitrary sizes; skip mipmaps
-  texture.generateMipmaps = false;
-  texture.needsUpdate = true;
 
   const group = new THREE.Group();
 
@@ -455,9 +480,12 @@ function buildDonutRoom(scene) {
 
   const wallTexture = bandTexture();
   wallTexture.repeat.set(3, 1);
-  const wallMaterial = new THREE.MeshBasicMaterial({ map: wallTexture });
+  // Double-sided: once you are out on the course this room is a lump of scenery
+  // hanging in space, and single-sided walls would let you see straight in.
+  const wallMaterial = new THREE.MeshBasicMaterial({
+    map: wallTexture, side: THREE.DoubleSide,
+  });
   for (const { x, z, rotY } of [
-    { x: 0, z: -half, rotY: 0 },
     { x: 0, z: half, rotY: Math.PI },
     { x: half, z: 0, rotY: -Math.PI / 2 },
     { x: -half, z: 0, rotY: Math.PI / 2 },
@@ -469,6 +497,27 @@ function buildDonutRoom(scene) {
     wall.rotation.y = rotY;
     scene.add(wall);
   }
+
+  // The north wall carries the archway out onto the course.
+  const wallShape = new THREE.Shape();
+  wallShape.moveTo(-half, 0);
+  wallShape.lineTo(half, 0);
+  wallShape.lineTo(half, height);
+  wallShape.lineTo(-half, height);
+  wallShape.closePath();
+
+  const springLine = ARCH.height - ARCH.halfWidth;
+  const opening = new THREE.Path();
+  opening.moveTo(-ARCH.halfWidth, 0);
+  opening.lineTo(-ARCH.halfWidth, springLine);
+  opening.absarc(0, springLine, ARCH.halfWidth, Math.PI, 0, true);
+  opening.lineTo(ARCH.halfWidth, 0);
+  opening.closePath();
+  wallShape.holes.push(opening);
+
+  const archWall = new THREE.Mesh(new THREE.ShapeGeometry(wallShape), wallMaterial);
+  archWall.position.set(0, LOWER.floorY, -half);
+  scene.add(archWall);
 
   // Two coloured lamps give the donuts some modelling; the emissive materials
   // do most of the work, which keeps the light count down for mobile.
@@ -483,36 +532,28 @@ function buildDonutRoom(scene) {
   // Centrepiece: a big frosted donut hanging over the middle of the room, high
   // enough to walk under and tilted so you always see the hole rather than an
   // edge-on sliver.
-  const centre = makeDonut(2.6, 0.8, 0.92, 34);
-  centre.position.set(0, LOWER.floorY + 3.3, 0);
-  centre.rotation.x = 0.35;
+  const centre = makeDonut(
+    CENTREPIECE.radius, CENTREPIECE.tube, CENTREPIECE.hue, CENTREPIECE.sprinkles
+  );
+  centre.position.set(0, CENTREPIECE.y, 0);
+  centre.rotation.x = CENTREPIECE.tilt;
   scene.add(centre);
 
-  // Smaller donuts drifting around the room.
-  const floaters = [];
-  const COUNT = 11;
-  for (let i = 0; i < COUNT; i++) {
-    const angle = (i / COUNT) * Math.PI * 2;
-    const distance = 7.5 + (i % 3) * 1.8;
-    const donut = makeDonut(0.55 + (i % 4) * 0.14, 0.2 + (i % 3) * 0.05, i / COUNT, 0);
-    const baseY = LOWER.floorY + 1.3 + (i % 5) * 0.6;
-    donut.position.set(Math.cos(angle) * distance, baseY, Math.sin(angle) * distance);
+  // Smaller donuts drifting around the room, laid out in config so the
+  // collision code can put a wall around each one.
+  const floaters = DONUTS.map(spec => {
+    const donut = makeDonut(spec.radius, spec.tube, spec.hue, 0);
+    donut.position.set(spec.x, spec.baseY, spec.z);
     scene.add(donut);
-    floaters.push({
-      donut,
-      baseY,
-      bobSpeed: 0.6 + (i % 4) * 0.17,
-      bobPhase: i * 1.3,
-      spin: 0.25 + (i % 5) * 0.12,
-      tilt: (i % 2 ? 1 : -1) * 0.2,
-    });
-  }
+    return { donut, ...spec };
+  });
 
   function update(seconds) {
     centre.rotation.y = seconds * 0.22;
 
     for (const f of floaters) {
-      f.donut.position.y = f.baseY + Math.sin(seconds * f.bobSpeed + f.bobPhase) * 0.42;
+      f.donut.position.y =
+        f.baseY + Math.sin(seconds * f.bobSpeed + f.bobPhase) * DONUT_BOB;
       f.donut.rotation.y = seconds * f.spin;
       f.donut.rotation.x = Math.sin(seconds * 0.4 + f.bobPhase) * f.tilt;
     }
@@ -525,6 +566,107 @@ function buildDonutRoom(scene) {
     const pulse = 0.9 + Math.sin(seconds * 1.6) * 0.35;
     lamps[0].intensity = pulse;
     lamps[1].intensity = 1.8 - pulse;
+  }
+
+  return { update };
+}
+
+// ─── The course, and the sky it hangs in ─────────────────────────────────────
+
+// Framed photos lying face-up as stepping stones. Unlit, because out past the
+// arch there is nothing to light them.
+function buildCoursePlatforms(scene, course, textures) {
+  const slabMaterial = new THREE.MeshBasicMaterial({ color: 0x181038 });
+  const edgeMaterial = new THREE.MeshBasicMaterial({ color: 0xc9a227 });
+  const t = FRAME_THICKNESS;
+  let photoIndex = 0;
+
+  for (const platform of course.platforms) {
+    const { x, y, z, width, depth } = platform;
+
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(width, COURSE.slabThickness, depth), slabMaterial
+    );
+    slab.position.set(x, y - COURSE.slabThickness / 2, z);
+    scene.add(slab);
+
+    if (platform.photo) {
+      const print = new THREE.Mesh(
+        new THREE.PlaneGeometry(width - t * 2, depth - t * 2),
+        new THREE.MeshBasicMaterial({ map: textures[photoIndex++] })
+      );
+      print.rotation.x = -Math.PI / 2;
+      print.position.set(x, y + 0.004, z);
+      scene.add(print);
+    }
+
+    // Gilt edging, so each platform reads as a frame from the air.
+    for (const [w, d, dx, dz] of [
+      [width, t, 0, depth / 2 - t / 2],
+      [width, t, 0, -(depth / 2 - t / 2)],
+      [t, depth, width / 2 - t / 2, 0],
+      [t, depth, -(width / 2 - t / 2), 0],
+    ]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, d), edgeMaterial);
+      bar.position.set(x + dx, y + 0.01, z + dz);
+      scene.add(bar);
+    }
+  }
+}
+
+function buildStarfield(scene) {
+  const positions = new Float32Array(SPACE.starCount * 3);
+  const spread = SPACE.starMaxRadius - SPACE.starMinRadius;
+  for (let i = 0; i < SPACE.starCount; i++) {
+    // Uniform over the sphere: without the acos the stars bunch at the poles.
+    const radius = SPACE.starMinRadius + Math.random() * spread;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+    positions[i * 3 + 1] = radius * Math.cos(phi);
+    positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  scene.add(new THREE.Points(geometry, new THREE.PointsMaterial({
+    color: 0xffffff, size: 1.8, sizeAttenuation: true,
+  })));
+}
+
+function buildPlanets(scene) {
+  const orbiters = SPACE.planets.map(spec => {
+    const planet = new THREE.Mesh(
+      new THREE.SphereGeometry(spec.size, 20, 14),
+      new THREE.MeshBasicMaterial({ color: spec.color })
+    );
+    scene.add(planet);
+
+    if (spec.ring) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(spec.size * 1.9, spec.size * 0.12, 8, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0xe8d9a0, side: THREE.DoubleSide, transparent: true, opacity: 0.75,
+        })
+      );
+      ring.rotation.x = Math.PI / 2 - 0.35;
+      planet.add(ring);
+    }
+    return { planet, spec };
+  });
+
+  function update(seconds) {
+    for (const { planet, spec } of orbiters) {
+      const angle = seconds * spec.speed + spec.phase;
+      // A circle tipped out of the horizontal, so they cross overhead and below
+      // rather than all sliding round one flat ring.
+      const swing = Math.sin(angle) * spec.orbit;
+      planet.position.set(
+        Math.cos(angle) * spec.orbit,
+        swing * Math.sin(spec.tilt),
+        swing * Math.cos(spec.tilt)
+      );
+      planet.rotation.y = seconds * 0.08;
+    }
   }
 
   return { update };

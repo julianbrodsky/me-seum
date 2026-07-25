@@ -14,6 +14,13 @@ and the museum manners stop: the room underneath is all rainbow walls and
 giant floating donuts, with a sprinkled one hanging over the middle you can
 stand under. The stairs work both ways whenever you've had enough.
 
+At the back of that room is an archway, and through the archway is space. Your
+ten photos are out there too, hanging in the dark as stepping stones that
+spiral up and away from the museum, each one shaped like the photo on it — a
+panorama makes a long runway, a portrait makes a small square. Planets drift
+past in the distance. The jumps are all makeable if you take a run at them.
+Miss one and you'll wake up back upstairs in the gallery.
+
 Everything happens on your own computer, right in the browser. Your photos are
 never uploaded anywhere, there's no account to make, and nothing is saved once
 you close the tab.

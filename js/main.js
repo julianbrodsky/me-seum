@@ -1,5 +1,7 @@
 // Entry point: wires the upload flow to the 3-D museum.
 import { initUploadUI } from './ui.js';
+import { buildCourse } from './course.js';
+import { createTerrain } from './terrain.js';
 import { createMuseum } from './museum.js';
 import { createControls } from './controls.js';
 
@@ -27,9 +29,10 @@ if (window.THREE) {
 }
 
 function startMuseum(photos) {
+  const course = buildCourse(photos);
   let museum;
   try {
-    museum = createMuseum(photos);
+    museum = createMuseum(photos, course);
   } catch {
     document.getElementById('upload-screen').hidden = false;
     fatal('Could not start the 3-D renderer on this device.');
@@ -37,7 +40,7 @@ function startMuseum(photos) {
   }
 
   const touchControls = document.getElementById('touch-controls');
-  const controls = createControls(museum.camera, isTouch ? {
+  const controls = createControls(museum.camera, createTerrain(course), isTouch ? {
     joystick: document.getElementById('joystick'),
     knob: document.getElementById('joystick-knob'),
     jumpButton: document.getElementById('jump-btn'),

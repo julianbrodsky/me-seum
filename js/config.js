@@ -42,6 +42,89 @@ export const LOWER = {
   ceilingY: -0.15,          // just under the gallery floor
 };
 
+// The donut room's furniture. Declared here rather than inside the scene
+// builder because the collision code needs the same numbers — a donut you can
+// see but walk through is worse than no donut at all.
+export const DONUT_BOB = 0.42;
+
+const DONUT_COUNT = 11;
+
+// The staircase runs out along +x, so donuts are spread around the rest of the
+// circle. Spacing them evenly over the full turn dropped one inside the flight,
+// where it clipped through the steps and barred the way down.
+const STAIR_WEDGE = Math.PI * 0.42;
+
+export const DONUTS = Array.from({ length: DONUT_COUNT }, (_, i) => {
+  const angle = STAIR_WEDGE / 2
+    + ((i + 0.5) / DONUT_COUNT) * (Math.PI * 2 - STAIR_WEDGE);
+  const distance = 7.5 + (i % 3) * 1.8;
+  return {
+    x: Math.cos(angle) * distance,
+    z: Math.sin(angle) * distance,
+    baseY: LOWER.floorY + 1.3 + (i % 5) * 0.6,
+    radius: 0.55 + (i % 4) * 0.14,
+    tube: 0.2 + (i % 3) * 0.05,
+    hue: i / DONUT_COUNT,
+    bobSpeed: 0.6 + (i % 4) * 0.17,
+    bobPhase: i * 1.3,
+    spin: 0.25 + (i % 5) * 0.12,
+    tilt: (i % 2 ? 1 : -1) * 0.2,
+  };
+});
+
+// Sized so its outer edge stops short of the stairwell; any larger and the
+// glaze pokes through the side of the staircase.
+export const CENTREPIECE = {
+  radius: 2.1, tube: 0.7, hue: 0.92, sprinkles: 34,
+  y: LOWER.floorY + 3.3, tilt: 0.35,
+};
+
+// Archway out of the donut room, in the middle of its north wall.
+export const ARCH = {
+  halfWidth: 1.9,
+  height: 3.4,
+  passHalfWidth: 1.4,   // how far off-centre you can drift and still fit
+  thickness: 1.0,
+};
+
+// The parkour course: a ledge outside the arch, then one platform per photo,
+// spiralling outward and upward.
+// Spacing is tuned against the jump arc rather than picked by eye. A running
+// jump carries about 6.5 units, so gaps much shorter than that overshoot: you
+// sail clean over the next platform and have to take off from a sliver at the
+// back edge. Setting the gap a little beyond the arc puts the ideal launch
+// point just past the middle, and nearly the whole platform becomes a valid
+// place to jump from.
+export const COURSE = {
+  ledgeHalfWidth: 2.6,
+  ledgeDepth: 4.5,
+  startRadius: 21.5,
+  radiusStep: 0.9,
+  arcStep: 6.8,         // horizontal gap between platform centres
+  rise: 0.5,            // climb per platform
+  longSide: 3.6,        // the platform's larger footprint dimension
+  minSide: 2.2,         // ...but never so narrow it can't be landed on
+  slabThickness: 0.25,
+};
+
+export const SPACE = {
+  starCount: 1400,
+  starMinRadius: 160,
+  starMaxRadius: 520,
+  // Orbits start well outside the course, which reaches a radius of about 30,
+  // so the planets sweep past without ever crowding a jump.
+  planets: [
+    { size: 9,  color: 0xff5f8d, orbit: 78,  speed: 0.045, tilt: 0.20, phase: 0.0 },
+    { size: 14, color: 0x59b0ff, orbit: 112, speed: 0.031, tilt: -0.35, phase: 1.7, ring: true },
+    { size: 6,  color: 0xffd166, orbit: 94,  speed: 0.052, tilt: 0.50, phase: 3.1 },
+    { size: 19, color: 0x9d6bff, orbit: 152, speed: 0.022, tilt: -0.15, phase: 4.4 },
+    { size: 7,  color: 0x4ce0b3, orbit: 130, speed: 0.038, tilt: 0.62, phase: 5.6 },
+  ],
+};
+
+// Miss a jump and you fall past this, which puts you back in the gallery.
+export const RESPAWN = { voidY: -45 };
+
 export const UPLOAD = {
   requiredCount: SLOTS.length,
   maxFileBytes: 20 * 1024 * 1024,
@@ -50,6 +133,7 @@ export const UPLOAD = {
 
 export const PLAYER = {
   eyeHeight: 1.7,
+  bodyRadius: 0.35,
   moveSpeed: 0.24,          // world units per 60 Hz frame
   wallMargin: 0.55,
   jumpVelocity: 0.18,

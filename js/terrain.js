@@ -1,7 +1,9 @@
-// Where the floor is. Both the scene builder and the movement code read their
-// heights from here, so the stairs you see and the stairs you walk on can
-// never drift apart.
-import { GALLERY, LOWER, PLAYER, STAIRWELL } from './config.js';
+// Where the floor is, what you can't walk through, and where the walls are.
+// The scene builder draws from the same config this reads, so what you see and
+// what you collide with stay in step.
+import {
+  ARCH, DONUTS, DONUT_BOB, GALLERY, LOWER, PLAYER, RESPAWN, STAIRWELL,
+} from './config.js';
 
 export const STEP_RISE = -LOWER.floorY / STAIRWELL.steps;
 export const STEP_RUN = (STAIRWELL.maxX - STAIRWELL.minX) / STAIRWELL.steps;
@@ -15,11 +17,6 @@ export function inStairwell(x, z) {
       && z >= STAIRWELL.minZ && z <= STAIRWELL.maxZ;
 }
 
-function inLowerRoom(x, z) {
-  const half = LOWER.roomSize / 2;
-  return Math.abs(x) <= half && Math.abs(z) <= half;
-}
-
 // Top surface of the step covering x. Steps are numbered from the gallery
 // floor down, so the first one you tread on has already dropped you a step.
 export function stepSurfaceAt(x) {
@@ -28,21 +25,102 @@ export function stepSurfaceAt(x) {
   return -(clamped + 1) * STEP_RISE;
 }
 
-// The surface the player stands on at (x, z), given where their feet are now.
-// Surfaces too far above the feet are ignored, which is what stops someone in
-// the donut room from being yanked up through the gallery floor; when nothing
-// is within reach the lowest surface is returned and the player falls to it.
-export function groundHeightAt(x, z, feetY) {
-  const surfaces = [inStairwell(x, z) ? stepSurfaceAt(x) : 0];
-  if (inLowerRoom(x, z)) surfaces.push(LOWER.floorY);
+const clampTo = (value, limit) => Math.max(-limit, Math.min(limit, value));
 
-  const reachable = surfaces.filter(y => y <= feetY + STEP_TOLERANCE);
-  return reachable.length ? Math.max(...reachable) : Math.min(...surfaces);
-}
+export function createTerrain(course) {
+  const galleryHalf = GALLERY.roomSize / 2;
+  const lowerHalf = LOWER.roomSize / 2;
+  const galleryBound = galleryHalf - PLAYER.wallMargin;
+  const lowerBound = lowerHalf - PLAYER.wallMargin;
 
-// The donut room is smaller than the gallery, so which walls hem you in
-// depends on which floor you are on.
-export function horizontalBoundAt(feetY) {
-  const size = feetY < LOWER.ceilingY ? LOWER.roomSize : GALLERY.roomSize;
-  return size / 2 - PLAYER.wallMargin;
+  // Donuts get a fixed upright cylinder rather than one that follows the bob,
+  // so a donut drifting downwards can never shove the player.
+  const donuts = DONUTS.map(d => ({
+    x: d.x,
+    z: d.z,
+    radius: d.radius + d.tube + PLAYER.bodyRadius,
+    minY: d.baseY - DONUT_BOB - d.tube,
+    maxY: d.baseY + DONUT_BOB + d.tube,
+  }));
+
+  const onPlatform = (p, x, z) =>
+    Math.abs(x - p.x) <= p.width / 2 && Math.abs(z - p.z) <= p.depth / 2;
+
+  // The surface the player stands on, given where their feet are now. Surfaces
+  // too far overhead are ignored — that is what stops someone in the donut
+  // room being yanked up through the gallery floor. With nothing at all
+  // underneath, they are over the void and falling.
+  function groundHeightAt(x, z, feetY) {
+    const surfaces = [];
+    if (Math.abs(x) <= galleryHalf && Math.abs(z) <= galleryHalf) {
+      surfaces.push(inStairwell(x, z) ? stepSurfaceAt(x) : 0);
+    }
+    if (Math.abs(x) <= lowerHalf && Math.abs(z) <= lowerHalf) {
+      surfaces.push(LOWER.floorY);
+    }
+    for (const p of course.platforms) {
+      if (onPlatform(p, x, z)) surfaces.push(p.y);
+    }
+
+    const reachable = surfaces.filter(y => y <= feetY + STEP_TOLERANCE);
+    if (reachable.length) return Math.max(...reachable);
+    return surfaces.length ? Math.min(...surfaces) : -Infinity;
+  }
+
+  // Solid things. The staircase is a mass, not a surface: you may only occupy
+  // its footprint where the tread is close enough underfoot to be standing on.
+  function isBlocked(x, z, feetY) {
+    if (inStairwell(x, z) && stepSurfaceAt(x) > feetY + STEP_TOLERANCE) return true;
+
+    const headY = feetY + PLAYER.eyeHeight;
+    for (const d of donuts) {
+      if (d.maxY < feetY || d.minY > headY) continue;
+      const dx = x - d.x;
+      const dz = z - d.z;
+      if (dx * dx + dz * dz < d.radius * d.radius) return true;
+    }
+    return false;
+  }
+
+  // Walls, in place. Mutates the vector because it runs every frame.
+  //
+  // Each room only confines you while you are actually within its footprint.
+  // Testing height alone is not enough: the course spirals back around to
+  // where |z| is small, and a height-only test read that as "in the donut
+  // room" and dragged the player off their platform and into it.
+  function confine(position, feetY) {
+    const insideFootprint = half =>
+      Math.abs(position.x) <= half && Math.abs(position.z) <= half;
+
+    // In the archway itself, held to the width of the opening.
+    if (position.z <= -lowerHalf && position.z > -lowerHalf - ARCH.thickness
+        && Math.abs(position.x) <= lowerHalf) {
+      position.x = clampTo(position.x, ARCH.passHalfWidth);
+      return;
+    }
+
+    if (feetY < LOWER.ceilingY && insideFootprint(lowerHalf)) {
+      position.x = clampTo(position.x, lowerBound);
+      if (position.z > lowerBound) position.z = lowerBound;
+      if (position.z < -lowerBound) {
+        // The north wall, unless you have lined up with the archway.
+        if (Math.abs(position.x) <= ARCH.passHalfWidth) {
+          position.x = clampTo(position.x, ARCH.passHalfWidth);
+        } else {
+          position.z = -lowerBound;
+        }
+      }
+      return;
+    }
+
+    if (feetY >= LOWER.ceilingY && insideFootprint(galleryHalf)) {
+      position.x = clampTo(position.x, galleryBound);
+      position.z = clampTo(position.z, galleryBound);
+    }
+    // Out on the course there is nothing to lean on. That is the point.
+  }
+
+  const isOverTheEdge = feetY => feetY < RESPAWN.voidY;
+
+  return { groundHeightAt, isBlocked, confine, isOverTheEdge };
 }
