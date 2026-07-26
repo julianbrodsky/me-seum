@@ -14,6 +14,7 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
   const maxPitch = Math.PI * 0.44;
   let active = false;
   let verticalVelocity = 0;
+  let onGround = true;
 
   // Touch state, fed by the handlers in bindTouch.
   const stick = { x: 0, y: 0 };   // joystick vector, each axis in [-1, 1]
@@ -170,15 +171,19 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
     }
 
     // Settle onto whatever is underfoot: walking off a step drops you, walking
-    // into one lifts you, and the stairwell drops you onto the stairs.
-    const ground = terrain.groundHeightAt(camera.position.x, camera.position.z, feetY);
+    // into one lifts you, and the stairwell drops you onto the stairs. Only
+    // offer the step up while actually standing, so a fall stays a fall.
+    const ground = terrain.groundHeightAt(
+      camera.position.x, camera.position.z, feetY, onGround
+    );
 
     if ((keys.has('Space') || jumpHeld) && feetY <= ground + 1e-3) {
       verticalVelocity = PLAYER.jumpVelocity;
     }
     verticalVelocity -= PLAYER.gravity * dtFrames;
     feetY += verticalVelocity * dtFrames;
-    if (feetY <= ground) {
+    onGround = feetY <= ground;
+    if (onGround) {
       feetY = ground;
       verticalVelocity = 0;
     }
@@ -191,6 +196,7 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
   function respawn() {
     camera.position.set(0, PLAYER.eyeHeight, 0);
     verticalVelocity = 0;
+    onGround = true;
     onRespawn?.();
   }
 

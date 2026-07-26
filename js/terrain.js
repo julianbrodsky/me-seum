@@ -46,25 +46,35 @@ export function createTerrain(course) {
   const onPlatform = (p, x, z) =>
     Math.abs(x - p.x) <= p.width / 2 && Math.abs(z - p.z) <= p.depth / 2;
 
-  // The surface the player stands on, given where their feet are now. Surfaces
-  // too far overhead are ignored — that is what stops someone in the donut
-  // room being yanked up through the gallery floor. With nothing at all
-  // underneath, they are over the void and falling.
-  function groundHeightAt(x, z, feetY) {
-    const surfaces = [];
+  // The surface the player stands on, given where their feet are now.
+  //
+  // canStepUp is what separates walking from falling. On foot you may be lifted
+  // onto something slightly above you, which is how stairs are climbed. In
+  // mid-air you may not: only surfaces already at or below your feet can catch
+  // you. Without that distinction a fall could be undone by drifting under a
+  // platform, which snatched the player up onto it instead of letting them
+  // drop.
+  //
+  // Nothing underneath means nothing underneath. Returning the lowest surface
+  // as a consolation would place ground above the player's head and haul them
+  // up to it.
+  function groundHeightAt(x, z, feetY, canStepUp = true) {
+    const reach = feetY + (canStepUp ? STEP_TOLERANCE : 0);
+    let highest = -Infinity;
+    const consider = y => {
+      if (y <= reach && y > highest) highest = y;
+    };
+
     if (Math.abs(x) <= galleryHalf && Math.abs(z) <= galleryHalf) {
-      surfaces.push(inStairwell(x, z) ? stepSurfaceAt(x) : 0);
+      consider(inStairwell(x, z) ? stepSurfaceAt(x) : 0);
     }
     if (Math.abs(x) <= lowerHalf && Math.abs(z) <= lowerHalf) {
-      surfaces.push(LOWER.floorY);
+      consider(LOWER.floorY);
     }
     for (const p of course.platforms) {
-      if (onPlatform(p, x, z)) surfaces.push(p.y);
+      if (onPlatform(p, x, z)) consider(p.y);
     }
-
-    const reachable = surfaces.filter(y => y <= feetY + STEP_TOLERANCE);
-    if (reachable.length) return Math.max(...reachable);
-    return surfaces.length ? Math.min(...surfaces) : -Infinity;
+    return highest;
   }
 
   // Solid things. The staircase is a mass, not a surface: you may only occupy
