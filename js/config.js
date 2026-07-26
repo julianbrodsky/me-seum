@@ -104,7 +104,26 @@ export const COURSE = {
   rise: 0.5,            // climb per platform
   longSide: 3.6,        // the platform's larger footprint dimension
   minSide: 2.2,         // ...but never so narrow it can't be landed on
+  maxSide: 6.0,         // ...nor so long a panorama swallows its neighbours
   slabThickness: 0.25,
+};
+
+// The slide the course ends on. Everything is measured out from the last
+// platform's edge rather than from fixed coordinates, because that platform's
+// footprint depends on the shape of whichever photo landed there.
+export const SLIDE = {
+  gap: 3.4,             // hop from the last platform's edge to the lip
+  lipDrop: 0.4,         // the lip sits a little below the platform
+  length: 26,           // horizontal run of the ramp
+  drop: 9,              // how far it descends over that run
+  halfWidth: 2.6,
+  runout: 8,            // flat stretch at the bottom to coast to a stop on
+  deckThickness: 0.3,
+  railHeight: 0.9,
+  railThickness: 0.22,
+  maxSpeed: 0.52,       // world units per 60 Hz frame, once up to speed
+  acceleration: 0.011,
+  friction: 0.016,      // bleeds that speed off across the runout
 };
 
 export const SPACE = {

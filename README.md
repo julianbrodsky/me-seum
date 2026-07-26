@@ -21,6 +21,10 @@ panorama makes a long runway, a portrait makes a small square. Planets drift
 past in the distance. The jumps are all makeable if you take a run at them.
 Miss one and you'll wake up back upstairs in the gallery.
 
+Get to the last photo and there's a slide waiting past it. Jump on and it
+carries you down, picking up speed as it goes. You can steer side to side the
+whole way, and the rails along both edges keep you from going over.
+
 Everything happens on your own computer, right in the browser. Your photos are
 never uploaded anywhere, there's no account to make, and nothing is saved once
 you close the tab.

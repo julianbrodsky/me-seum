@@ -1,8 +1,8 @@
 // 3-D museum scene: room, lighting, chandelier, and the visitor's photos
 // hung in gold frames. Pure scene construction — no input handling here.
 import {
-  ARCH, CENTREPIECE, COURSE, DONUT_BOB, DONUTS, GALLERY, LOWER, PLAYER, SPACE,
-  STAIRWELL,
+  ARCH, CENTREPIECE, COURSE, DONUT_BOB, DONUTS, GALLERY, LOWER, PLAYER, SLIDE,
+  SPACE, STAIRWELL,
 } from './config.js';
 import { STEP_RISE, STEP_RUN, stepSurfaceAt } from './terrain.js';
 
@@ -67,6 +67,7 @@ export function createMuseum(photos, course) {
   buildStaircase(scene);
   const donutRoom = buildDonutRoom(scene);
   buildCoursePlatforms(scene, course, textures);
+  buildSlide(scene, course.slide);
   buildStarfield(scene);
   const sky = buildPlanets(scene);
 
@@ -591,8 +592,20 @@ function buildCoursePlatforms(scene, course, textures) {
     scene.add(slab);
 
     if (platform.photo) {
+      // Fit the print inside the frame at its true proportions. The footprint
+      // is capped, so on an extreme panorama the frame is no longer the photo's
+      // shape — letting the print fill it would stretch the picture.
+      const innerWidth = width - t * 2;
+      const innerDepth = depth - t * 2;
+      let printWidth = innerWidth;
+      let printDepth = innerWidth / platform.photo.aspect;
+      if (printDepth > innerDepth) {
+        printDepth = innerDepth;
+        printWidth = innerDepth * platform.photo.aspect;
+      }
+
       const print = new THREE.Mesh(
-        new THREE.PlaneGeometry(width - t * 2, depth - t * 2),
+        new THREE.PlaneGeometry(printWidth, printDepth),
         new THREE.MeshBasicMaterial({ map: textures[photoIndex++] })
       );
       print.rotation.x = -Math.PI / 2;
@@ -670,4 +683,64 @@ function buildPlanets(scene) {
   }
 
   return { update };
+}
+
+// The slide: a tilted deck with a rail down each side and a flat runout at the
+// bottom. Built in the slide's own frame — a group yawed so local +z points
+// down the hill — because the course can finish pointing anywhere.
+function buildSlide(scene, slide) {
+  const group = new THREE.Group();
+  group.position.set(slide.x, slide.topY, slide.z);
+  group.rotation.y = Math.atan2(slide.dx, slide.dz);
+  scene.add(group);
+
+  const deckMaterial = new THREE.MeshBasicMaterial({ color: 0x2de2e6 });
+  const railMaterial = new THREE.MeshBasicMaterial({ color: 0xc9a227 });
+
+  const pitch = Math.atan2(SLIDE.drop, SLIDE.length);
+  const rampLength = Math.hypot(SLIDE.length, SLIDE.drop);
+  const width = slide.halfWidth * 2;
+  // Dropping the slab by half its thickness measured vertically puts its top
+  // face exactly on the surface the movement code is standing you on.
+  const sink = (SLIDE.deckThickness / 2) / Math.cos(pitch);
+
+  const ramp = new THREE.Mesh(
+    new THREE.BoxGeometry(width, SLIDE.deckThickness, rampLength), deckMaterial
+  );
+  ramp.rotation.x = pitch;
+  ramp.position.set(0, -SLIDE.drop / 2 - sink, SLIDE.length / 2);
+  group.add(ramp);
+
+  const runout = new THREE.Mesh(
+    new THREE.BoxGeometry(width, SLIDE.deckThickness, SLIDE.runout), deckMaterial
+  );
+  runout.position.set(
+    0, -SLIDE.drop - SLIDE.deckThickness / 2, SLIDE.length + SLIDE.runout / 2
+  );
+  group.add(runout);
+
+  for (const side of [-1, 1]) {
+    const rampRail = new THREE.Mesh(
+      new THREE.BoxGeometry(SLIDE.railThickness, SLIDE.railHeight, rampLength),
+      railMaterial
+    );
+    rampRail.rotation.x = pitch;
+    rampRail.position.set(
+      side * (slide.halfWidth - SLIDE.railThickness / 2),
+      -SLIDE.drop / 2 + SLIDE.railHeight / 2,
+      SLIDE.length / 2
+    );
+    group.add(rampRail);
+
+    const runoutRail = new THREE.Mesh(
+      new THREE.BoxGeometry(SLIDE.railThickness, SLIDE.railHeight, SLIDE.runout),
+      railMaterial
+    );
+    runoutRail.position.set(
+      side * (slide.halfWidth - SLIDE.railThickness / 2),
+      -SLIDE.drop + SLIDE.railHeight / 2,
+      SLIDE.length + SLIDE.runout / 2
+    );
+    group.add(runoutRail);
+  }
 }

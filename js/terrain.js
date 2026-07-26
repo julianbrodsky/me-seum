@@ -2,7 +2,7 @@
 // The scene builder draws from the same config this reads, so what you see and
 // what you collide with stay in step.
 import {
-  ARCH, DONUTS, DONUT_BOB, GALLERY, LOWER, PLAYER, RESPAWN, STAIRWELL,
+  ARCH, DONUTS, DONUT_BOB, GALLERY, LOWER, PLAYER, RESPAWN, SLIDE, STAIRWELL,
 } from './config.js';
 
 export const STEP_RISE = -LOWER.floorY / STAIRWELL.steps;
@@ -46,6 +46,53 @@ export function createTerrain(course) {
   const onPlatform = (p, x, z) =>
     Math.abs(x - p.x) <= p.width / 2 && Math.abs(z - p.z) <= p.depth / 2;
 
+  // ── The slide ──────────────────────────────────────────────────────────────
+  // It runs at whatever angle the course happened to end on, so everything is
+  // done in its own frame: `along` down the hill, `lateral` across it.
+  const slide = course.slide;
+
+  const slideFrame = (x, z) => {
+    const px = x - slide.x;
+    const pz = z - slide.z;
+    return {
+      along: px * slide.dx + pz * slide.dz,
+      lateral: px * slide.rx + pz * slide.rz,
+    };
+  };
+
+  // Height of the deck a given distance down it, ignoring how far across you
+  // are. Null past either end.
+  function deckHeightAt(along) {
+    if (along < 0 || along > slide.total) return null;
+    if (along <= slide.length) {
+      return slide.topY - SLIDE.drop * (along / slide.length);
+    }
+    return slide.bottomY;                       // the flat runout
+  }
+
+  // What holds you up: only the deck itself, so stepping past a rail would
+  // drop you — except the rails never let that happen.
+  function slideSurface(along, lateral) {
+    if (Math.abs(lateral) > slide.halfWidth) return null;
+    return deckHeightAt(along);
+  }
+
+  // Whether the player is riding the deck rather than sailing over it or
+  // falling past it. Deliberately reaches a little wider than the deck: a
+  // frame's movement can carry you just past a rail, and the rail has to be
+  // able to catch you there. Anyone further out than that is not on the slide
+  // at all and is left to fall.
+  const RAIL_GRAB = 1.5;
+
+  function ridingSlide(x, z, feetY) {
+    const { along, lateral } = slideFrame(x, z);
+    const surface = deckHeightAt(along);
+    if (surface === null) return null;
+    if (Math.abs(lateral) > slide.halfWidth + RAIL_GRAB) return null;
+    if (feetY < surface - 0.6 || feetY > surface + 4) return null;
+    return { along, lateral, surface };
+  }
+
   // The surface the player stands on, given where their feet are now.
   //
   // canStepUp is what separates walking from falling. On foot you may be lifted
@@ -74,6 +121,10 @@ export function createTerrain(course) {
     for (const p of course.platforms) {
       if (onPlatform(p, x, z)) consider(p.y);
     }
+    const { along, lateral } = slideFrame(x, z);
+    const deck = slideSurface(along, lateral);
+    if (deck !== null) consider(deck);
+
     return highest;
   }
 
@@ -101,6 +152,19 @@ export function createTerrain(course) {
   function confine(position, feetY) {
     const insideFootprint = half =>
       Math.abs(position.x) <= half && Math.abs(position.z) <= half;
+
+    // Guardrails. Clamping happens in the slide's own frame and is then
+    // converted back, so the rails hold at whatever angle the course ended on.
+    const riding = ridingSlide(position.x, position.z, feetY);
+    if (riding) {
+      const limit = slide.halfWidth - PLAYER.bodyRadius;
+      const shift = clampTo(riding.lateral, limit) - riding.lateral;
+      if (shift !== 0) {
+        position.x += slide.rx * shift;
+        position.z += slide.rz * shift;
+      }
+      return;
+    }
 
     // In the archway itself, held to the width of the opening.
     if (position.z <= -lowerHalf && position.z > -lowerHalf - ARCH.thickness
@@ -132,5 +196,14 @@ export function createTerrain(course) {
 
   const isOverTheEdge = feetY => feetY < RESPAWN.voidY;
 
-  return { groundHeightAt, isBlocked, confine, isOverTheEdge };
+  // Which way the slide is carrying you, and whether you are still on the part
+  // that does the carrying. Null anywhere else, which is the movement code's
+  // cue to drop back to ordinary walking.
+  function slideStateAt(x, z, feetY) {
+    const riding = ridingSlide(x, z, feetY);
+    if (!riding) return null;
+    return { dx: slide.dx, dz: slide.dz, onRamp: riding.along <= slide.length };
+  }
+
+  return { groundHeightAt, isBlocked, confine, isOverTheEdge, slideStateAt };
 }

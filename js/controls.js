@@ -2,7 +2,7 @@
 // virtual joystick + drag-to-look + jump button on touch devices. No pointer
 // lock (Safari-friendly). Movement is delta-time based, normalized to the
 // 60 Hz feel the constants were tuned at.
-import { PLAYER } from './config.js';
+import { PLAYER, SLIDE } from './config.js';
 
 const THREE = window.THREE;
 
@@ -15,6 +15,7 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
   let active = false;
   let verticalVelocity = 0;
   let onGround = true;
+  let slideSpeed = 0;
 
   // Touch state, fed by the handlers in bindTouch.
   const stick = { x: 0, y: 0 };   // joystick vector, each axis in [-1, 1]
@@ -155,6 +156,22 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
       camera.position.addScaledVector(right, stick.x * step);
     }
 
+    // The slide carries you. Steering still works on top of it, which is the
+    // whole game up there — pick your line, the rails keep you honest.
+    // Riding, not strictly standing: running down a slope leaves your feet off
+    // the deck most frames, and gating this on contact made the slide crawl —
+    // slower than walking, with a push landing only one frame in four.
+    const riding = terrain.slideStateAt(fromX, fromZ, feetY);
+    if (riding) {
+      slideSpeed = riding.onRamp
+        ? Math.min(SLIDE.maxSpeed, slideSpeed + SLIDE.acceleration * dtFrames)
+        : Math.max(0, slideSpeed - SLIDE.friction * dtFrames);
+      camera.position.x += riding.dx * slideSpeed * dtFrames;
+      camera.position.z += riding.dz * slideSpeed * dtFrames;
+    } else {
+      slideSpeed = 0;
+    }
+
     terrain.confine(camera.position, feetY);
 
     // Back out of anything solid. Retrying each axis on its own lets the player
@@ -197,6 +214,7 @@ export function createControls(camera, terrain, touchUI = null, onRespawn = null
     camera.position.set(0, PLAYER.eyeHeight, 0);
     verticalVelocity = 0;
     onGround = true;
+    slideSpeed = 0;
     onRespawn?.();
   }
 
