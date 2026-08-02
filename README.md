@@ -29,6 +29,10 @@ Everything happens on your own computer, right in the browser. Your photos are
 never uploaded anywhere, there's no account to make, and nothing is saved once
 you close the tab.
 
+It takes JPEG, PNG, WebP, HEIC and DNG, so ProRAW shots work straight off an
+iPhone. Browsers can't read raw sensor data, so for a DNG it pulls out the
+finished preview image the camera saved inside the file.
+
 **[Try it here](https://julianbrodsky.github.io/me-seum/)**
 
 Walk with WASD, look around with the mouse, jump with the spacebar, and hit

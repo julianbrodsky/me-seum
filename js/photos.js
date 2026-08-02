@@ -1,6 +1,7 @@
 // File validation and safe decoding. Photos never leave the browser: they are
 // read locally, re-rasterized onto canvases, and handed straight to WebGL.
 import { UPLOAD } from './config.js';
+import { isDng, dngPreviews } from './dng.js';
 
 // All ten canvases stay resident for the life of the scene, and each is
 // mirrored into GPU memory as a texture. 1600 keeps a framed photo sharp at
@@ -15,17 +16,23 @@ export function validateSelection(files) {
     return [`Exactly ${UPLOAD.requiredCount} photos are required — you selected ${files.length}.`];
   }
   const errors = [];
-  const maxMB = Math.round(UPLOAD.maxFileBytes / 1024 / 1024);
   for (const file of files) {
-    if (!UPLOAD.acceptedTypes.includes(file.type)) {
-      errors.push(`“${file.name}” is not a supported type (JPEG, PNG, WebP or HEIC).`);
+    const limit = isDng(file) ? UPLOAD.maxRawFileBytes : UPLOAD.maxFileBytes;
+    if (!isAccepted(file)) {
+      errors.push(`“${file.name}” is not a supported type (JPEG, PNG, WebP, HEIC or DNG).`);
     } else if (file.size === 0) {
       errors.push(`“${file.name}” is empty.`);
-    } else if (file.size > UPLOAD.maxFileBytes) {
-      errors.push(`“${file.name}” is larger than ${maxMB} MB.`);
+    } else if (file.size > limit) {
+      errors.push(`“${file.name}” is larger than ${Math.round(limit / 1024 / 1024)} MB.`);
     }
   }
   return errors;
+}
+
+function isAccepted(file) {
+  if (UPLOAD.acceptedTypes.includes(file.type.toLowerCase())) return true;
+  const dot = file.name.lastIndexOf('.');
+  return dot !== -1 && UPLOAD.acceptedExtensions.includes(file.name.slice(dot).toLowerCase());
 }
 
 // Resolves to [{ canvas, aspect }] in selection order, or throws with a
@@ -51,13 +58,46 @@ export async function decodePhotos(files, onProgress) {
 // Decoding doubles as content verification: a file that lies about its MIME
 // type but is not a real image fails here.
 async function decodeOne(file) {
+  if (isDng(file)) return decodeRaw(file);
   try {
-    return typeof createImageBitmap === 'function'
-      ? await viaBitmap(file)
-      : await viaElement(file);
+    return await decodeSource(file);
   } catch {
     throw new Error(`“${file.name}” could not be read as an image.`);
   }
+}
+
+// A DNG holds no image the browser can read, only the JPEG preview the camera
+// wrote alongside the sensor data. Several may be on offer — a full-size one
+// and a thumbnail or two — so try them largest first and keep the first that
+// decodes.
+async function decodeRaw(file) {
+  let previews = [];
+  try {
+    previews = await dngPreviews(file);
+  } catch { /* unreadable as a DNG; the fallback below still gets a turn */ }
+
+  for (const preview of previews) {
+    try {
+      return await decodeSource(preview);
+    } catch { /* corrupt, or an unusual JPEG flavour — try the next */ }
+  }
+
+  // Files reach us named .dng that are really ordinary images: a conversion
+  // that kept the old extension, or a camera writing a plain JPEG. Let the
+  // browser have a go before refusing it.
+  try {
+    return await decodeSource(file);
+  } catch { /* genuinely not readable */ }
+
+  throw new Error(previews.length
+    ? `“${file.name}” has a preview that could not be read.`
+    : `“${file.name}” has no preview image stored inside it.`);
+}
+
+function decodeSource(source) {
+  return typeof createImageBitmap === 'function'
+    ? viaBitmap(source)
+    : viaElement(source);
 }
 
 // Preferred path: an ImageBitmap can be released the instant its pixels are on

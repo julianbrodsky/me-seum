@@ -147,7 +147,16 @@ export const RESPAWN = { voidY: -45 };
 export const UPLOAD = {
   requiredCount: SLOTS.length,
   maxFileBytes: 20 * 1024 * 1024,
-  acceptedTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'],
+  // A 48 MP ProRAW frame runs 50–75 MB, so raw files get their own ceiling.
+  // Only their embedded preview is ever read, not the whole file.
+  maxRawFileBytes: 120 * 1024 * 1024,
+  acceptedTypes: [
+    'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif',
+    'image/x-adobe-dng', 'image/dng', 'image/tiff',
+  ],
+  // Checked as well as the type, because browsers routinely report no MIME
+  // type at all for a .dng, and some report application/octet-stream.
+  acceptedExtensions: ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.dng'],
 };
 
 export const PLAYER = {
